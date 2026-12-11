@@ -77,14 +77,16 @@
 
   /* Radio and checkbox rows. The 2.25rem row height guarantees a 24px
      undisturbed circle around each control, which is how SC 2.5.8 is met
-     without inflating the controls themselves. */
+     without inflating the controls themselves. flex: none on the control
+     stops a long label squeezing it smaller when the label wraps on a
+     narrow screen. */
   .radio-row {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     min-height: 2.25rem;
   }
-  .radio-row input { width: 1.25rem; height: 1.25rem; margin: 0; }
+  .radio-row input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
   .radio-row label { margin: 0; }
 
   :focus-visible { outline: 3px solid #0b5fff; outline-offset: 2px; }
@@ -569,7 +571,7 @@
 <option value="In-person">In-person</option>
 <option value="Mixed mode">Mixed mode</option>
 <option value="Online">Online</option>
-</select></p>
+</select> <span id="formatExamFlag" hidden=""></span></p>
 
 <fieldset class="doc-group"><legend class="chrome-legend" id="reqQuestion">Does this course have pre/corequisites?</legend>
 <div class="chrome-choices">
@@ -662,6 +664,22 @@
 </fieldset>
 
 <fieldset class="doc-section"><legend><h2>Assessment and grading</h2></legend>
+<!-- Where midterm and final exams are written. Required, and nothing is
+     chosen to begin with: a box left unticked would leave the syllabus
+     silent, and silence is the ambiguity this question exists to end. The
+     answer leads this section in the syllabus and, for an online or
+     mixed-mode course with exams on campus, also stands beside Course
+     format. The remote invigilator box is offered only with exams on
+     campus, outside the radio group so it is not announced as one of the
+     choices. -->
+<fieldset class="doc-group"><legend class="chrome-legend">Where are midterm and final exams written?</legend>
+<div class="radio-row"><input type="radio" name="exams" id="examsInPerson" value="in-person"> <label for="examsInPerson">Midterm and final exams are written in person on campus</label></div>
+<div class="radio-row"><input type="radio" name="exams" id="examsFinalInPerson" value="final-in-person"> <label for="examsFinalInPerson">Only the final exam is written in person on campus</label></div>
+<div class="radio-row"><input type="radio" name="exams" id="examsOnline" value="online"> <label for="examsOnline">All exams are written online</label></div>
+<div class="radio-row"><input type="radio" name="exams" id="examsNone" value="none"> <label for="examsNone">This course has no midterm or final exam</label></div>
+</fieldset>
+<div class="radio-row" id="remoteInvigWrap" hidden=""><input type="checkbox" id="remoteInvig"> <label for="remoteInvig">Students outside Metro Vancouver may write with a remote invigilator, at their own cost</label></div>
+<div data-boiler="exams" hidden=""></div>
 <p class="hint">At least one assessment and its weight. Due dates are optional.</p>
 <div class="table-scroll" tabindex="0">
 <table id="assessTable" class="doc-table"><caption id="assessCaption">Means of assessment and weighting</caption>
@@ -1315,6 +1333,13 @@ function checked(id) {
   return !!(el && el.checked);
 }
 
+function examChoice() {
+  for (var i = 0; i < EXAM_CHOICES.length; i++) {
+    if (checked(EXAM_CHOICES[i][1])) return EXAM_CHOICES[i][0];
+  }
+  return "";
+}
+
 function creditUnit() {
   return val("creditUnitSelect") === "ceus" ? "ceus" : "credits";
 }
@@ -1749,6 +1774,90 @@ function outcomeStemLine() {
   return "<p>" + esc(OUTCOME_STEM) + "</p>";
 }
 
+/* ------------------------------------------------------------------ *
+ * Midterm and final exams
+ *
+ * Where they are written, so a student who registers for an online or
+ * mixed-mode section is not surprised by a trip to campus. The record holds
+ * one of the values below rather than a yes or no, so a list or a report
+ * can count each kind.
+ *
+ * The statement leads the assessment section, its first sentence bold.
+ * Exams on campus in a course that is at least partly online are also
+ * flagged beside Course format, where a student reading "Online" looks.
+ * ------------------------------------------------------------------ */
+
+/* The record's value, and the form's radio for it. */
+var EXAM_CHOICES = [
+  ["in-person", "examsInPerson"],
+  ["final-in-person", "examsFinalInPerson"],
+  ["online", "examsOnline"],
+  ["none", "examsNone"]
+];
+
+/* Final exams for credit courses fall in the College's final exam period
+   (F1007), which runs every day of the week, evenings included. A student
+   who lives away needs to know that before planning a trip. */
+var EXAM_PERIOD_NOTE = "The final exam may be scheduled at any time during the final exam " +
+  "period, including evenings and weekends.";
+
+/* Anything not one of the choices reads as unanswered, so the form asks. */
+function examValue(v) {
+  var s = str(v);
+  return EXAM_CHOICES.some(function (c) { return c[0] === s; }) ? s : "";
+}
+
+/* The two answers that bring students to campus. */
+function examsOnCampus(location) {
+  return location === "in-person" || location === "final-in-person";
+}
+
+/* The format values from the Course format list that are at least partly
+   online. Matched exactly, so this needs changing with the list. */
+function examFormatClause(format) {
+  var f = txt(format);
+  if (f === "Online") return ", even though the course is delivered online";
+  if (f === "Mixed mode") return ", even though part of the course is delivered online";
+  return "";
+}
+
+function formatExamFlag(format, location) {
+  if (!examFormatClause(format)) return "";
+  if (location === "in-person") return "(exams on campus)";
+  if (location === "final-in-person") return "(final exam on campus)";
+  return "";
+}
+
+/* One paragraph, or nothing when there are no exams or no answer yet.
+
+   The exam period sentence is left out for CEU courses: Continuing Studies
+   courses may not follow the College's final exam schedule, and a sentence
+   promising evenings and weekends would then be wrong. The remote
+   invigilator sentence counts only with exams on campus. */
+function examLines(format, location, remote, unit) {
+  var where = examFormatClause(format);
+  var lead;
+  if (location === "in-person") {
+    lead = "Midterm and final exams for this course are written in person on campus at Langara College" + where + ".";
+  } else if (location === "final-in-person") {
+    lead = "The final exam for this course is written in person on campus at Langara College" + where + ".";
+  } else if (location === "online") {
+    lead = "Midterm and final exams for this course are written online.";
+  } else {
+    return [];
+  }
+
+  var rest = [];
+  if (unit !== "ceus") rest.push(EXAM_PERIOD_NOTE);
+  if (remote && examsOnCampus(location)) {
+    rest.push("Students living outside Metro Vancouver may instead write " +
+      (location === "in-person" ? "these exams" : "the final exam") +
+      " with an approved remote invigilator, at their own cost. Contact your " +
+      "instructor at the start of the term to arrange this.");
+  }
+  return ["<p><strong>" + esc(lead) + "</strong>" + (rest.length ? " " + esc(rest.join(" ")) : "") + "</p>"];
+}
+
 /* College policies before departmental ones: the College's obligations frame
    the department's, not the other way round. */
 function policiesSection() {
@@ -1817,7 +1926,10 @@ function renderHtml(input) {
      which is how most departments fill it in. If a department uses it for an
      hours breakdown instead, the contact-hours fields above already carry
      that and this should become a free-text field. */
-  L = L.concat(labelled("Course format", txt(c.format)));
+  /* Exams on campus in an online or mixed-mode course are flagged here as
+     well as stated under Assessment, so a student reading "Online" sees it. */
+  var examFlag = formatExamFlag(c.format, r.exams.location);
+  L = L.concat(labelled("Course format", txt(c.format) + (examFlag ? " " + examFlag : "")));
 
   /* Always stated, so a student never has to wonder whether a missing line
      means none or forgotten: "None" when No is chosen or Yes is left blank.
@@ -1890,10 +2002,11 @@ function renderHtml(input) {
   }
   L = L.concat(section(2, "Detailed course schedule", schedBody));
 
-  /* Assessment. The Grades link sits inside this section rather than carrying a
-     heading of its own. */
+  /* Assessment. Where exams are written leads the section, ahead of the
+     table, so it is read before the weights. The Grades link sits inside
+     this section rather than carrying a heading of its own. */
   var rows = sortByDue(recordAssessments(r));
-  var assessBody = [];
+  var assessBody = examLines(c.format, r.exams.location, r.exams.remoteInvigilation, c.creditUnit);
   if (rows.length) {
     assessBody = assessBody.concat(tableStart("Means of assessment and weighting"));
     assessBody.push("<thead>");
@@ -2106,6 +2219,16 @@ function collectErrors() {
     add("schedTopic1", "Enter the schedule for at least one week", {
       id: "scheduleError",
       before: document.getElementById("scheduleTable").parentNode
+    });
+  }
+
+  /* Nothing is chosen to begin with, so the answer is always deliberate. The
+     message goes above the choices, and the link lands on the first. */
+  if (!examChoice()) {
+    add("examsInPerson", "Choose where midterm and final exams are written, or that there are none", {
+      id: "examsError",
+      before: document.getElementById("examsInPerson").parentNode,
+      fields: EXAM_CHOICES.map(function (c) { return c[1]; })
     });
   }
 
@@ -3820,6 +3943,30 @@ function syncBranches() {
      export will include or leave it out. */
   setBoilerHidden("zeroCost", !checked("zeroCost"));
   setBoilerHidden("fippa", checked("privacyOptOut"));
+  syncExams();
+}
+
+/* The exam statement as the syllabus will carry it, from the same builder
+   renderHtml() uses, and the flag beside Course format. Both depend on the
+   format and the credit unit as well as the answer, so this runs when any
+   of them changes. */
+function syncExams() {
+  var location = examChoice();
+  var onCampus = examsOnCampus(location);
+  document.getElementById("remoteInvigWrap").hidden = !onCampus;
+
+  var lines = examLines(val("mode"), location, onCampus && checked("remoteInvig"), creditUnit());
+  var slot = document.querySelector('[data-boiler="exams"]');
+  if (slot) {
+    slot.innerHTML = lines.join("");
+    slot.hidden = !lines.length;
+  }
+
+  var flag = document.getElementById("formatExamFlag");
+  if (flag) {
+    flag.textContent = formatExamFlag(val("mode"), location);
+    flag.hidden = !flag.textContent;
+  }
 }
 
 /* The form as the document: each [data-boiler] slot gets the markup the
@@ -4234,7 +4381,10 @@ function copyJson() {
  * it is never written. Versions 1 and 2 had one box for code and title;
  * a record from either has its title split on the way in (normalizeRecord).
  * Version 4 holds a list of instructors where version 3 and earlier held
- * one; the one becomes a list of one on the way in.
+ * one; the one becomes a list of one on the way in. Version 5 adds exams:
+ * where midterm and final exams are written, and whether a remote
+ * invigilator may stand in. A record from before has no answer, so the form
+ * asks the question again rather than guessing one.
  *
  * syllabusKey - course code and the first instructor's email, "ENGL 1123|name@langara.ca"
  * - is what finds a course's earlier syllabi in the list. The code alone is
@@ -4243,7 +4393,7 @@ function copyJson() {
  * ------------------------------------------------------------------ */
 
 var RECORD_APP = "langara-course-syllabus-builder";
-var RECORD_VERSION = 4;
+var RECORD_VERSION = 5;
 
 /* Caps how many rows a record can ask for, so a damaged or hostile file
    cannot stall the page building thousands of them. */
@@ -4293,9 +4443,11 @@ function instructorHasContent(ins) {
   return INSTRUCTOR_KEYS.some(function (k) { return !!txt(ins[k[0]]); });
 }
 
-/* Checkboxes. The two radio pairs are not here: each pair is one value
-   (course.creditUnit, course.hasRequisites), handled where it is read and
-   set, as are the credits and CEUs boxes that share course.creditValue. */
+/* Checkboxes. The radio choices are not here: each set is one value
+   (course.creditUnit, course.hasRequisites, exams.location), handled where
+   it is read and set, as are the credits and CEUs boxes that share
+   course.creditValue, and the remote invigilator box, which counts only
+   when exams are on campus. */
 var RECORD_CHECKS = [
   ["zeroCost", "materials.zeroCost"],
   ["privacyOptOut", "materials.privacyOptOut"]
@@ -4334,6 +4486,7 @@ function emptyRecord() {
     outcomes: [],
     schedule: [],
     assessments: [],
+    exams: { location: "", remoteInvigilation: false },
     gradingGuidelines: "",
     materials: { zeroCost: false, content: "", privacyOptOut: false },
     departmentGuidelines: "",
@@ -4462,6 +4615,11 @@ function collectRecord(now) {
   r.assessments = assessRows().map(function (a) {
     return { activity: a[0], weight: weightFigure(a[1]), due: a[2] };
   });
+
+  /* The remote invigilator box keeps its tick while it is hidden, but the
+     record holds it only when the syllabus will say it. */
+  r.exams.location = examChoice();
+  r.exams.remoteInvigilation = examsOnCampus(r.exams.location) && checked("remoteInvig");
   return r;
 }
 
@@ -4552,6 +4710,10 @@ function normalizeRecord(input) {
     a = obj(a);
     return { activity: str(a.activity), weight: str(a.weight), due: str(a.due) };
   });
+
+  r.exams.location = examValue(getPath(d, "exams.location"));
+  r.exams.remoteInvigilation = examsOnCampus(r.exams.location) &&
+    getPath(d, "exams.remoteInvigilation") === true;
   return r;
 }
 
@@ -4632,6 +4794,13 @@ function applyRecord(input) {
   document.getElementById("credits").value = ceus ? "" : c.creditValue;
   document.getElementById("ceus").value = ceus ? c.creditValue : "";
   document.getElementById(c.hasRequisites ? "reqYes" : "reqNo").checked = true;
+
+  /* An unanswered record leaves every choice clear, so the form asks. */
+  EXAM_CHOICES.forEach(function (choice) {
+    var el = document.getElementById(choice[1]);
+    if (el) el.checked = r.exams.location === choice[0];
+  });
+  document.getElementById("remoteInvig").checked = r.exams.remoteInvigilation;
 
   RECORD_CHECKS.forEach(function (f) {
     var el = document.getElementById(f[0]);
@@ -5294,9 +5463,13 @@ function init() {
   });
 
   document.getElementById("creditUnitSelect").addEventListener("change", syncCreditUnit);
-  ["reqYes", "reqNo", "zeroCost", "privacyOptOut"].forEach(function (id) {
-    document.getElementById(id).addEventListener("change", syncBranches);
-  });
+  /* The exam statement reads the format and the credit unit as well as its
+     own answers, so those changes refresh it too. */
+  ["reqYes", "reqNo", "zeroCost", "privacyOptOut", "remoteInvig", "mode", "creditUnitSelect"]
+    .concat(EXAM_CHOICES.map(function (c) { return c[1]; }))
+    .forEach(function (id) {
+      document.getElementById(id).addEventListener("change", syncBranches);
+    });
   ["lectureHours", "labHours", "seminarHours"].forEach(function (id) {
     var el = document.getElementById(id);
     el.addEventListener("input", syncHoursTotal);
