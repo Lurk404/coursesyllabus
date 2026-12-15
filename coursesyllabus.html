@@ -96,10 +96,10 @@
      reachable, which a scrollable area otherwise is not. */
   .table-scroll { overflow-x: auto; }
 
-  /* Three columns plus the row actions, in both tables. Wide enough that the
-     cells do not crush together, narrow enough to stay inside .table-scroll
-     on a phone. */
-  #assessTable { min-width: 36rem; }
+  /* Two columns in the assessment table and three in the schedule, plus the
+     row actions in both. Wide enough that the cells do not crush together,
+     narrow enough to stay inside .table-scroll on a phone. */
+  #assessTable { min-width: 26rem; }
   #scheduleTable { min-width: 36rem; }
 
   /* Schedule boxes start one line tall and grow with their content (see
@@ -112,6 +112,9 @@
      up width to the sign rather than pushing it out of the cell. */
   .suffix-wrap { display: flex; align-items: center; gap: 0.35rem; }
   .suffix-wrap input { min-width: 0; }
+  /* On a phone the column's share of the table is too narrow for a figure
+     like 33.33, so the box and its sign keep at least this much. */
+  #assessTable .suffix-wrap { min-width: 5rem; }
 
   table { border-collapse: collapse; width: 100%; }
   caption { text-align: left; font-weight: bold; padding-bottom: 0.35rem; }
@@ -408,7 +411,7 @@
   .doc #scheduleTable th:nth-child(1) { width: 7.5%; }
   .doc #scheduleTable th:nth-child(2) { width: 46.25%; }
   .doc #scheduleTable th:nth-child(3) { width: 46.25%; }
-  .doc #assessTable th:nth-child(1) { width: 55%; }
+  .doc #assessTable th:nth-child(1) { width: 85%; }
   .doc #assessTable th:nth-child(2) { width: 15%; }
   /* The same padding on the textareas as on the one-line boxes. Without it
      they keep the page's general textarea padding and stand taller than
@@ -680,14 +683,13 @@
 </fieldset>
 <div class="radio-row" id="remoteInvigWrap" hidden=""><input type="checkbox" id="remoteInvig"> <label for="remoteInvig">Students outside Metro Vancouver may write with a remote invigilator, at their own cost</label></div>
 <div data-boiler="exams" hidden=""></div>
-<p class="hint">At least one assessment and its weight. Due dates are optional.</p>
+<p class="hint">At least one assessment and its weight.</p>
 <div class="table-scroll" tabindex="0">
 <table id="assessTable" class="doc-table"><caption id="assessCaption">Means of assessment and weighting</caption>
 <thead>
 <tr>
 <th scope="col">Assessment activity</th>
 <th scope="col">Weight</th>
-<th scope="col" id="assessDueHeader">Due date</th>
 <th scope="col"><span class="visually-hidden">Actions</span></th>
 </tr>
 </thead>
@@ -1402,106 +1404,9 @@ function assessRows() {
     var inputs = tr.querySelectorAll("input");
     var activity = inputs[0] ? inputs[0].value.trim() : "";
     var weight = inputs[1] ? inputs[1].value.trim() : "";
-    var due = inputs[2] ? inputs[2].value.trim() : "";
-    var used = activity || weight || due;
-    if (used) rows.push([activity, weight, due]);
+    if (activity || weight) rows.push([activity, weight]);
   });
   return rows;
-}
-
-/* ------------------------------------------------------------------ *
- * Due-date ordering
- *
- * Output only: the form keeps the rows in the order they were typed, so
- * nobody's table rearranges itself under them while they work.
- *
- * The due date is a date picker, so in practice every value arrives as ISO
- * (2026-10-15) and the sort always applies. The free-text shapes below are
- * still read, so the ordering keeps working if the field ever goes back to
- * taking text.
- *
- * Written for free text, this reads the two shapes people actually use
- * - "Week 6" and a month-and-day like "Oct 15", "Friday, October 15" or
- * "15 October 2026" (ISO 2026-10-15 too) - and sorts only when it is sure.
- * If any due date is in neither shape ("TBA", "Final exam period"), or weeks
- * and dates are mixed, or a date is purely numeric like 10/03 (day-month or
- * month-day?), the rows go out in the order entered. Guessing wrong would
- * silently misorder a student's deadlines; leaving them is the safe failure.
- *
- * Rows with no due date at all go last, in their entered order. Ties keep
- * entered order too.
- * ------------------------------------------------------------------ */
-
-function monthNumber(word) {
-  var w = String(word).toLowerCase();
-  if (w.length < 3) return 0;
-  for (var i = 0; i < MONTH_NAMES.length; i++) {
-    if (MONTH_NAMES[i].toLowerCase().indexOf(w) === 0) return i + 1;
-  }
-  return 0;
-}
-
-function dueDate(y, m, d) {
-  if (!m || d < 1 || d > 31) return null;
-  return { kind: "date", y: y, m: m, d: d };
-}
-
-function dueKey(s) {
-  var t = String(s).trim();
-  var m = /^(?:weeks?|wk)\.?\s*(\d{1,2})\b/i.exec(t);
-  if (m) return { kind: "week", n: parseInt(m[1], 10) };
-
-  m = /^(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(t);
-  if (m) return dueDate(+m[1], +m[2], +m[3]);
-
-  /* A leading weekday is decoration: "Friday, October 15" sorts as Oct 15. */
-  var u = t.replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i, "");
-
-  m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/i.exec(u);
-  if (m) return dueDate(m[3] ? +m[3] : null, monthNumber(m[1]), +m[2]);
-
-  m = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\.?(?:,?\s+(\d{4}))?\b/i.exec(u);
-  if (m) return dueDate(m[3] ? +m[3] : null, monthNumber(m[2]), +m[1]);
-
-  return null;
-}
-
-function sortByDue(rows) {
-  var items = rows.map(function (r, i) {
-    return { row: r, i: i, due: r[2] ? dueKey(r[2]) : undefined };
-  });
-  var dated = items.filter(function (it) { return it.due !== undefined; });
-  if (dated.length < 2) return rows;
-  if (dated.some(function (it) { return it.due === null; })) return rows;
-
-  var kind = dated[0].due.kind;
-  if (dated.some(function (it) { return it.due.kind !== kind; })) return rows;
-
-  /* A term never crosses a year boundary at Langara, so month and day order
-     dates correctly on their own. The year joins the key only when every
-     date has one; mixing "Oct 15" with "2026-09-30" still sorts by month. */
-  var withYears = kind === "date" && dated.every(function (it) { return it.due.y !== null; });
-
-  function key(it) {
-    if (it.due === undefined) return Infinity;
-    if (kind === "week") return it.due.n;
-    return (withYears ? it.due.y * 10000 : 0) + it.due.m * 100 + it.due.d;
-  }
-
-  return items.slice().sort(function (a, b) {
-    var diff = key(a) - key(b);
-    return (diff && !isNaN(diff)) ? diff : a.i - b.i;
-  }).map(function (it) { return it.row; });
-}
-
-/* The picker's ISO value, written out in words for the export. MONTH_NAMES
-   rather than toLocaleDateString, for the reason given where it is defined.
-   Anything not in ISO shape goes out as it came rather than being dropped. */
-function formatDue(s) {
-  var t = String(s == null ? "" : s).trim();
-  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
-  if (!m || +m[2] < 1 || +m[2] > 12) return t;
-  return MONTH_NAMES[+m[2] - 1] + " " + (+m[3]) + ", " + m[1];
 }
 
 /* ------------------------------------------------------------------ *
@@ -1981,9 +1886,9 @@ function renderHtml(input) {
   L = L.concat(section(2, "Learning outcomes", learningOutcomesBody(recordOutcomes(r))));
 
   /* Detailed course schedule, F1003 3.4(d). Week / Topic / Readings, the
-     template's own three columns. 3.4(d) also names deadlines: the due dates
-     in the assessment table carry those, and anything else due in a week can
-     go on its own line in the readings cell. */
+     template's own three columns. 3.4(d) also names deadlines: anything due
+     in a week, assessments included, goes on its own line in the readings
+     cell. */
   var weeks = recordSchedule(r);
   var schedBody = [];
   if (weeks.length) {
@@ -2005,18 +1910,16 @@ function renderHtml(input) {
   /* Assessment. Where exams are written leads the section, ahead of the
      table, so it is read before the weights. The Grades link sits inside
      this section rather than carrying a heading of its own. */
-  var rows = sortByDue(recordAssessments(r));
+  var rows = recordAssessments(r);
   var assessBody = examLines(c.format, r.exams.location, r.exams.remoteInvigilation, c.creditUnit);
   if (rows.length) {
     assessBody = assessBody.concat(tableStart("Means of assessment and weighting"));
     assessBody.push("<thead>");
-    assessBody.push("<tr>" + th("Assessment activity", "55%") + th("Weight", "15%") +
-                    th("Due date", "30%") + "</tr>");
+    assessBody.push("<tr>" + th("Assessment activity", "85%") + th("Weight", "15%") + "</tr>");
     assessBody.push("</thead>");
     assessBody.push("<tbody>");
     rows.forEach(function (r) {
-      assessBody.push("<tr>" + td(inline(r[0])) + td(esc(formatWeight(r[1]))) +
-                      td(esc(formatDue(r[2]))) + "</tr>");
+      assessBody.push("<tr>" + td(inline(r[0])) + td(esc(formatWeight(r[1]))) + "</tr>");
     });
     assessBody.push("</tbody>");
     assessBody.push("</table>");
@@ -2078,9 +1981,9 @@ function buildHtml() {
  * Validation
  *
  * Every field is required except the instructor's phone, the grading
- * guidelines, the departmental guidelines, and assessment due dates. Copy, Download and Submit all check first and
- * produce nothing until the form passes, so an incomplete syllabus never
- * reaches the clipboard, a file or the list.
+ * guidelines and the departmental guidelines. Copy, Download and Submit all
+ * check first and produce nothing until the form passes, so an incomplete
+ * syllabus never reaches the clipboard, a file or the list.
  *
  * A failure is reported in two places: a summary above the copy panel, which takes
  * focus and links to each problem, and a message at the field itself, tied
@@ -2233,20 +2136,13 @@ function collectErrors() {
   }
 
   /* A weight with nothing to weigh, or an activity with no weight, is half an
-     assessment. The due date is optional: some dates are not known when the
-     syllabus is written (a final exam set by the Registrar, a date announced
-     in class), so a row may leave it blank. */
+     assessment. */
   var usedRows = 0;
   Array.prototype.forEach.call(document.getElementById("assessBody").rows, function (tr, i) {
     var inputs = tr.querySelectorAll("input");
     var activity = inputs[0] ? inputs[0].value.trim() : "";
     var weight = inputs[1] ? inputs[1].value.trim() : "";
-    var due = inputs[2] ? inputs[2].value.trim() : "";
-    /* A date typed only partway into the picker reports an empty value, the
-       same as a box left blank. badInput is how the browser tells the two
-       apart, so a half-typed date is caught rather than quietly dropped. */
-    var dueBad = !!(inputs[2] && inputs[2].validity && inputs[2].validity.badInput);
-    if (!(activity || weight || due || dueBad)) return;
+    if (!(activity || weight)) return;
     usedRows++;
     var n = i + 1;
     /* The weight box shares a wrapper with its % sign, so its message goes in
@@ -2259,10 +2155,6 @@ function collectErrors() {
     } else if (!isWeightNumber(weight)) {
       add("assessWeight" + n, "Enter the weight for assessment row " + n +
           " as a number, like 20", weightOpts);
-    }
-    if (dueBad) {
-      add("assessDue" + n, "Enter a complete due date for assessment row " + n +
-          ", or clear it");
     }
   });
   if (!usedRows) {
@@ -2476,24 +2368,17 @@ function refreshErrors() {
 
 /* Real label elements with for/id, not aria-label: some checkers require a
    label element specifically, and this table is where they look first. */
-function addAssessRow(activity, weight, due) {
+function addAssessRow(activity, weight) {
   var body = document.getElementById("assessBody");
   var tr = document.createElement("tr");
 
-  function cell(kind, value, hiddenCell) {
+  function cell(kind, value) {
     var td = document.createElement("td");
-    if (hiddenCell) {
-      td.className = "assess-due";
-
-    }
     var lab = document.createElement("label");
     lab.className = "visually-hidden";
     td.appendChild(lab);
     var input = document.createElement("input");
-    /* The due date is the browser's own date picker. max caps the year at
-       four digits, which some browsers otherwise let run to six. */
-    input.type = kind === "due" ? "date" : "text";
-    if (kind === "due") input.max = "9999-12-31";
+    input.type = "text";
     input.setAttribute("data-kind", kind);
     input.value = value || "";
 
@@ -2519,10 +2404,6 @@ function addAssessRow(activity, weight, due) {
 
   cell("activity", activity);
   cell("weight", weight);
-  /* The due date cell is always built so a mode switch never loses typing;
-     hiding the cell takes its input out of the tab order and the accessibility
-     tree, which an input inside a hidden ancestor does correctly. */
-  cell("due", due, true);
 
   var actions = document.createElement("td");
   var remove = document.createElement("button");
@@ -2549,7 +2430,7 @@ function removeAssessRow(tr) {
 
   /* Never leave the table empty: a table with a header and no rows is a dead
      end for anyone who removed the last row by mistake. */
-  if (!body.rows.length) addAssessRow("", "", "");
+  if (!body.rows.length) addAssessRow("", "");
   renumberAssessRows();
   refreshErrors();
 
@@ -2571,8 +2452,7 @@ function renumberAssessRows() {
     var inputs = tr.querySelectorAll("input");
 
     [["assessActivity", "Assessment activity"],
-     ["assessWeight", "Weight in percent"],
-     ["assessDue", "Due date"]]
+     ["assessWeight", "Weight in percent"]]
       .forEach(function (pair, j) {
         if (!inputs[j] || !labels[j]) return;
         var id = pair[0] + n;
@@ -2723,8 +2603,8 @@ function renumberScheduleRows() {
  * Same shape as the assessment and schedule tables - seeded rows, per-row
  * Remove, delegated Add, renumbered visually-hidden labels, focus moved on
  * removal - so an instructor who has met one of those tables has met this
- * one. One text column rather than several, and no due-date style hidden
- * cell, so the machinery is the same but shorter.
+ * one. One text column rather than several, so the machinery is the same but
+ * shorter.
  * ------------------------------------------------------------------ */
 
 function addOutcomeRow(text) {
@@ -4363,8 +4243,8 @@ function copyJson() {
  * list column reads course.term rather than yearSemester.
  *
  * Values are kept as typed, as strings. A save can be half-finished, and a
- * box that held "3" should come back holding "3". Formatting - "3.0", "20%",
- * "October 2, 2026" - is the renderer's job, not the record's.
+ * box that held "3" should come back holding "3". Formatting - "3.0", "20%" -
+ * is the renderer's job, not the record's.
  *
  * Only what the document will say is recorded. The form keeps a value
  * typed into a box that is now hidden (credits while CEUs is chosen,
@@ -4384,7 +4264,9 @@ function copyJson() {
  * one; the one becomes a list of one on the way in. Version 5 adds exams:
  * where midterm and final exams are written, and whether a remote
  * invigilator may stand in. A record from before has no answer, so the form
- * asks the question again rather than guessing one.
+ * asks the question again rather than guessing one. Version 6 drops the due
+ * date from each assessment; one in an earlier record is left behind on the
+ * way in.
  *
  * syllabusKey - course code and the first instructor's email, "ENGL 1123|name@langara.ca"
  * - is what finds a course's earlier syllabi in the list. The code alone is
@@ -4393,7 +4275,7 @@ function copyJson() {
  * ------------------------------------------------------------------ */
 
 var RECORD_APP = "langara-course-syllabus-builder";
-var RECORD_VERSION = 5;
+var RECORD_VERSION = 6;
 
 /* Caps how many rows a record can ask for, so a damaged or hostile file
    cannot stall the page building thousands of them. */
@@ -4613,7 +4495,7 @@ function collectRecord(now) {
      taken off, as the export takes it off, so a weight in the record is a
      plain figure a flow or a list can add up. */
   r.assessments = assessRows().map(function (a) {
-    return { activity: a[0], weight: weightFigure(a[1]), due: a[2] };
+    return { activity: a[0], weight: weightFigure(a[1]) };
   });
 
   /* The remote invigilator box keeps its tick while it is hidden, but the
@@ -4653,7 +4535,7 @@ function recordFromV1(d) {
   });
   r.assessments = rowsFrom(d.assessments).map(function (row) {
     row = Array.isArray(row) ? row : [];
-    return { activity: row[0], weight: row[1], due: row[2] };
+    return { activity: row[0], weight: row[1] };
   });
   return r;
 }
@@ -4708,7 +4590,7 @@ function normalizeRecord(input) {
   });
   r.assessments = rowsFrom(d.assessments).map(function (a) {
     a = obj(a);
-    return { activity: str(a.activity), weight: str(a.weight), due: str(a.due) };
+    return { activity: str(a.activity), weight: str(a.weight) };
   });
 
   r.exams.location = examValue(getPath(d, "exams.location"));
@@ -4736,8 +4618,8 @@ function recordSchedule(r) {
 
 function recordAssessments(r) {
   return r.assessments.map(function (a) {
-    return [txt(a.activity), txt(a.weight), txt(a.due)];
-  }).filter(function (a) { return a[0] || a[1] || a[2]; });
+    return [txt(a.activity), txt(a.weight)];
+  }).filter(function (a) { return a[0] || a[1]; });
 }
 
 /* A rich value on its way into the document: cleaned again, whatever it
@@ -4835,8 +4717,8 @@ function applyRecord(input) {
   if (!document.getElementById("scheduleBody").rows.length) addScheduleRow(["1", "", ""]);
 
   clearBody("assessBody");
-  r.assessments.forEach(function (a) { addAssessRow(a.activity, a.weight, a.due); });
-  if (!document.getElementById("assessBody").rows.length) addAssessRow("", "", "");
+  r.assessments.forEach(function (a) { addAssessRow(a.activity, a.weight); });
+  if (!document.getElementById("assessBody").rows.length) addAssessRow("", "");
 
   syncCreditUnit();
   syncBranches();
@@ -4862,7 +4744,7 @@ function applySaveData(data) {
  *
  * After a syllabus is loaded from the list, the
  * answers that change every term are marked: the year and semester, the
- * office hours, the assessment due dates and the schedule. Each mark is a
+ * section, the office hours and the schedule. Each mark is a
  * line of text above the field, tied to the field with aria-describedby,
  * and a thick border on the box; the words carry the meaning and the
  * border only repeats it (SC 1.4.1).
@@ -4963,14 +4845,6 @@ function markCarriedOver(record) {
     function (el) { return !!el.value; });
   if (hours.length) {
     addCarryMark("office hours", "officeHoursCarry", intro + "Check them for this term.", hours[0], hours);
-  }
-
-  var due = Array.prototype.filter.call(
-    document.querySelectorAll('#assessBody input[data-kind="due"]'),
-    function (el) { return !!el.value; });
-  if (due.length) {
-    addCarryMark("due dates", "dueCarry", intro + "Update each due date for this term.",
-      document.getElementById("assessTable").parentNode, due);
   }
 
   var weeks = Array.prototype.slice.call(document.querySelectorAll("#scheduleBody input, #scheduleBody textarea"));
@@ -5345,7 +5219,7 @@ function padRows(id, count, add) {
 function clearForm() {
   applyRecord(draftStart);
   padRows("outcomeBody", 3, function () { addOutcomeRow(""); });
-  padRows("assessBody", 3, function () { addAssessRow("", "", ""); });
+  padRows("assessBody", 3, function () { addAssessRow("", ""); });
   padRows("scheduleBody", 3, function (n) { addScheduleRow([String(n + 1), "", ""]); });
   fitScheduleBoxes();
   document.getElementById("addWeekCount").value = "1";
@@ -5476,9 +5350,9 @@ function init() {
     el.addEventListener("change", announceHoursTotal);
   });
 
-  addAssessRow("", "", "");
-  addAssessRow("", "", "");
-  addAssessRow("", "", "");
+  addAssessRow("", "");
+  addAssessRow("", "");
+  addAssessRow("", "");
 
   addInstructorBlock();
 
@@ -5511,7 +5385,7 @@ function init() {
   assessBody.addEventListener("change", announceWeightTotal);
 
   document.getElementById("addAssessBtn").addEventListener("click", function () {
-    var tr = addAssessRow("", "", "");
+    var tr = addAssessRow("", "");
     var first = tr.querySelector("input");
     if (first) first.focus();
     setStatus("Row added.");
